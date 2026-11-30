@@ -1,0 +1,11 @@
+service_name      = "omnichat-app"
+image_repository  = "omnichat-app"
+cpu               = 512
+memory            = 1024 # same task size as prod, so performance tests mean something
+desired_count     = 2    # 2 tasks
+autoscaling       = null
+schedule          = null
+alarm_routing     = "ticket" # same alarms as prod, but no pager
+path_patterns     = ["/*"]
+listener_priority = 100
+uses_database     = true

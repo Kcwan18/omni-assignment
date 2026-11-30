@@ -1,0 +1,7 @@
+.terraform/
+.terraform-data/
+*.tfplan
+plan.json
+plan.txt
+*.html
+.DS_Store

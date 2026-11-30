@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# scripts/tf <env> <stack>[/<instance>] <terraform command> [args...]
+#
+#   scripts/tf prod database plan
+#   scripts/tf dev  service/omnichat-app apply
+#   scripts/tf prod service/omnichat-app apply /abs/path/plan.tfplan   (saved plan)
+#
+# Same stack code, different state + tfvars. Terragrunt does the same thing;
+# this short wrapper keeps the idea visible without adding a tool.
+set -euo pipefail
+
+if [[ $# -lt 3 ]]; then
+  echo "usage: $0 <env> <stack>[/<instance>] <terraform command> [args...]" >&2
+  exit 64
+fi
+
+env="$1"; target="$2"; cmd="$3"; shift 3
+stack="${target%%/*}"                     # service/omnichat-app -> service
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+env_vars="$root/envs/$env/env.tfvars"
+target_vars="$root/envs/$env/$target.tfvars"
+
+[[ -d "$root/stacks/$stack" ]] || { echo "unknown stack: $stack" >&2; exit 1; }
+[[ -f "$target_vars" || "$stack" == "bootstrap" ]] || { echo "env $env has no $target (missing envs/$env/$target.tfvars)" >&2; exit 1; }
+
+var_args=(-var-file="$env_vars")
+[[ -f "$target_vars" ]] && var_args+=(-var-file="$target_vars")
+
+# Separate .terraform dir per env+target, so switching env never reuses the
+# wrong backend or provider cache.
+export TF_DATA_DIR="$root/.terraform-data/$env/$target"
+cd "$root/stacks/$stack"
+
+backend_args=(
+  -backend-config="bucket=omnichat-tfstate-$env"
+  -backend-config="key=$target/terraform.tfstate"
+  -backend-config="region=ap-southeast-1"
+)
+
+if [[ "$cmd" == "init" ]]; then
+  terraform init -input=false "${backend_args[@]}" "$@" # e.g. -migrate-state
+  exit
+fi
+
+terraform init -input=false -reconfigure "${backend_args[@]}" >/dev/null
+
+case "$cmd" in
+  plan|destroy|import|console|refresh)
+    terraform "$cmd" "${var_args[@]}" "$@" ;;
+  apply)
+    # A saved plan already contains its variables; passing -var-file again is an error.
+    if [[ $# -gt 0 && "${!#}" == *.tfplan ]]; then
+      terraform apply "$@"
+    else
+      terraform apply "${var_args[@]}" "$@"
+    fi ;;
+  *)
+    terraform "$cmd" "$@" ;;
+esac

@@ -1,0 +1,5 @@
+.terraform/
+.terraform-data/
+*.tfplan
+plan.json
+plan.txt
